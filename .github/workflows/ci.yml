@@ -33,16 +33,12 @@ jobs:
 
       - name: install dependencies
         run: uv sync --locked
-      
+
       - name: Lint
-        run: ruff check .
-      
+        run: uv run ruff check .
+
       - name: Check formatting
-        run: ruff format --check .
+        run: uv run ruff format --check .
 
       - name: Unit tests
-        run: pytest -v
-
-  iac: pass
-  integration:
-  image:
+        run: uv run pytest -v
