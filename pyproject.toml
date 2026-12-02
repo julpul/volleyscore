@@ -1,0 +1,33 @@
+[project]
+name = "volleyscore"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Julian Pulawski", email = "s31873@pjwstk.edu.pl" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.165.0",
+    "prometheus-client==0.26.0",
+    "psycopg[binary]==3.3.9",
+    "pytest>=9.2.0",
+    "sqlalchemy==2.1.9",
+    "uvicorn[standard]==0.55.0",
+]
+
+[project.scripts]
+volleyscore = "app:main"
+
+[build-system]
+requires = ["uv_build>=0.12.2,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
