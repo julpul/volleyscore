@@ -55,7 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def ready(session: Session = Depends(get_session)) -> dict:
         try:
             session.execute(text("SELECT 1"))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "database unavailable"
             ) from exc
