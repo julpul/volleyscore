@@ -1,0 +1,48 @@
+#lets go
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+premissions:
+  contents: read
+
+
+jobs:
+  test:
+    name: Lint and Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: install dependencies
+        run: uv sync --locked
+      
+      - name: Lint
+        run: ruff check .
+      
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Unit tests
+        run: pytest -v
+
+  iac: pass
+  integration:
+  image:
