@@ -74,6 +74,19 @@ def test_missing_match_returns_404(client):
     assert client.get("/matches/999").status_code == 404
 
 
+def test_stats_are_zero_without_matches(client):
+    response = client.get("/stats")
+    assert response.status_code == 200
+    assert response.json() == {"matches": 0, "home_wins": 0, "away_wins": 0}
+
+
+def test_stats_count_home_and_away_wins(client):
+    client.post("/matches", json=VALID_MATCH)
+    client.post("/matches", json={**VALID_MATCH, "home_sets": 3, "away_sets": 2})
+    client.post("/matches", json={**VALID_MATCH, "home_sets": 0, "away_sets": 3})
+    assert client.get("/stats").json() == {"matches": 3, "home_wins": 2, "away_wins": 1}
+
+
 def test_metrics_use_route_templates(client):
     match_id = client.post("/matches", json=VALID_MATCH).json()["id"]
     client.get(f"/matches/{match_id}")
