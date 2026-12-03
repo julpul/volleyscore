@@ -35,3 +35,9 @@ class MatchOut(BaseModel):
     @property
     def winner(self) -> str:
         return self.home_team if self.home_sets > self.away_sets else self.away_team
+
+
+class StatsOut(BaseModel):
+    matches: int
+    home_wins: int
+    away_wins: int

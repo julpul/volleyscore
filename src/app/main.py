@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -20,7 +20,7 @@ from app.config import Settings, get_settings
 from app.db import Base, make_engine, wait_for_db
 from app.metrics import metrics_middleware
 from app.models import Match
-from app.schemas import MatchIn, MatchOut
+from app.schemas import MatchIn, MatchOut, StatsOut
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -92,6 +92,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session.delete(match)
         session.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.get("/stats", response_model=StatsOut)
+    def stats(session: Session = Depends(get_session)):
+        # One query, counted by the database: the table never has to be loaded into Python.
+        matches, home_wins, away_wins = session.execute(
+            select(
+                func.count(Match.id),
+                func.count(Match.id).filter(Match.home_sets > Match.away_sets),
+                func.count(Match.id).filter(Match.away_sets > Match.home_sets),
+            )
+        ).one()
+        return StatsOut(matches=matches, home_wins=home_wins, away_wins=away_wins)
 
     return app
 

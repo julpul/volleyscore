@@ -38,17 +38,26 @@ log "created match id=$match_id"
 curl -fsS "$BASE_URL/matches/$match_id" | grep -q '"winner":"Warsaw Eagles"' \
   || fail "GET /matches/$match_id returned an unexpected winner"
 
-# 3. Validation must reject an impossible score.
+# 3. Stats must include the match we just created (a home win).
+#    Not an exact number: a live instance may already hold other matches.
+curl -fsS "$BASE_URL/stats" | python3 -c '
+import json, sys
+stats = json.load(sys.stdin)
+assert stats["matches"] >= 1 and stats["home_wins"] >= 1, stats
+assert stats["matches"] == stats["home_wins"] + stats["away_wins"], stats
+' || fail "GET /stats returned unexpected numbers"
+
+# 4. Validation must reject an impossible score.
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/matches" \
   -H 'Content-Type: application/json' \
   -d '{"home_team":"A","away_team":"B","home_sets":3,"away_sets":3}')
 [ "$code" = "422" ] || fail "invalid score should return 422, got $code"
 
-# 4. Metrics are exposed for Prometheus.
+# 5. Metrics are exposed for Prometheus.
 curl -fsS "$BASE_URL/metrics" | grep -q '^http_requests_total' \
   || fail "/metrics does not expose http_requests_total"
 
-# 5. Clean up after ourselves.
+# 6. Clean up after ourselves.
 curl -fsS -X DELETE "$BASE_URL/matches/$match_id" -o /dev/null || fail "DELETE failed"
 
 log "all checks passed"
