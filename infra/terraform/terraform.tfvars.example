@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (ignored by git) and adjust.
+region      = "eu-central-1"
+image       = "ghcr.io/julpul/volleyscore-platform:latest"
+alert_email = "you@example.com"

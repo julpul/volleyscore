@@ -1,0 +1,30 @@
+#!/bin/bash
+# Rendered by Terraform's templatefile(): $${...} placeholders are filled in by Terraform,
+# plain $VARS are left for bash. Logs: /var/log/cloud-init-output.log on the instance.
+set -euxo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+# The instance role allows reading exactly this one parameter.
+DB_PASSWORD=$(aws ssm get-parameter \
+  --region "${region}" \
+  --name "${db_password_param}" \
+  --with-decryption \
+  --query Parameter.Value \
+  --output text)
+
+docker network create "${project}" || true
+
+docker run -d --name db --network "${project}" --restart unless-stopped \
+  -e POSTGRES_USER=volley \
+  -e POSTGRES_DB=volleyscore \
+  -e POSTGRES_PASSWORD="$DB_PASSWORD" \
+  -v pgdata:/var/lib/postgresql/data \
+  postgres:16-alpine
+
+docker run -d --name app --network "${project}" --restart unless-stopped \
+  -p 80:8000 \
+  -e DATABASE_URL="postgresql+psycopg://volley:$DB_PASSWORD@db:5432/volleyscore" \
+  -e APP_ENV=aws \
+  "${image}"

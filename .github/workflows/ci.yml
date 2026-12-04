@@ -42,7 +42,30 @@ jobs:
 
       - name: Unit tests
         run: uv run pytest -v
-      
+  iac:
+    name: Terraform Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+
+      - name: terraform fmt
+        run: terraform -chdir=infra/terraform fmt -check --recursive
+
+      - name: terraform validate
+        run: |
+          terraform -chdir=infra/terraform init -backend=false -input=false
+          terraform -chdir=infra/terraform validate
+
+      - name: Scan Terraform for misconfigurations
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          severity: CRITICAL,HIGH
+          exit-code: "0"  
+
   integration:
     name: Integration (Docker compose + smoke_tests)
     needs: test
@@ -65,7 +88,7 @@ jobs:
         run: docker compose down -v
   image: 
     name: Build, scan & push image
-    needs: [test,integration]
+    needs: [test, iac, integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read

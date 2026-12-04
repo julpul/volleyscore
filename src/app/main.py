@@ -95,7 +95,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/stats", response_model=StatsOut)
     def stats(session: Session = Depends(get_session)):
-        # One query, counted by the database: the table never has to be loaded into Python.
         matches, home_wins, away_wins = session.execute(
             select(
                 func.count(Match.id),
