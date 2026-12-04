@@ -51,5 +51,5 @@ Every pull request and every push to `main` runs three jobs in GitHub Actions:
 - [x] API with health, readiness and metrics endpoints
 - [x] Multi-stage Docker image, Compose stack with Postgres
 - [x] CI: lint, tests, smoke test, image scan, push to GHCR
-- [ ] Terraform: run it on AWS (EC2)
+- [x] Terraform: run it on AWS (EC2)
 - [ ] Kubernetes manifests, tested on kind
