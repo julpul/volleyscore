@@ -1,0 +1,77 @@
+# Headless Service (clusterIP: None): gives the StatefulSet pod a stable DNS name,
+# postgres-0.postgres, and "postgres" resolves straight to the pod IP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: volleyscore
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: volleyscore
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  serviceName: postgres          # must match the headless Service name
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: volley
+            - name: POSTGRES_DB
+              value: volleyscore
+            - name: POSTGRES_PASSWORD   # same Secret the app reads
+              valueFrom:
+                secretKeyRef:
+                  name: volleyscore-db
+                  key: password
+            # data in a subdirectory: the volume root may contain lost+found,
+            # and initdb refuses a non-empty directory
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "volley", "-d", "volleyscore"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  # one PVC per pod, named <template>-<pod>: data-postgres-0; survives pod deletion
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
