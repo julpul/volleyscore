@@ -3,8 +3,10 @@
 URL ?= http://localhost:8000
 CLUSTER := volleyscore
 NS := volleyscore
+EG_VERSION := v1.10.1
 
-.PHONY: help run lint test up down smoke kind-up kind-deploy kind-forward kind-down
+.PHONY: help run lint test up down smoke kind-up kind-gateway kind-deploy kind-forward \
+	gateway-forward kind-down helm-lint kind-uninstall
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -31,16 +33,27 @@ smoke:
 kind-up: 
 	kind create cluster --name $(CLUSTER)
 
-kind-deploy:
+kind-gateway: 
+	helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+		--version $(EG_VERSION) -n envoy-gateway-system --create-namespace --wait --timeout 5m
+	kubectl apply -f k8s/gatewayclass.yaml
+
+kind-deploy: kind-gateway ## Install the gateway, build the image, deploy the chart
 	docker build -t volleyscore:dev .
 	kind load docker-image volleyscore:dev --name $(CLUSTER)
 	kubectl apply -f k8s/namespace.yaml
 	kubectl -n $(NS) get secret volleyscore-db >/dev/null 2>&1 || \
 		kubectl -n $(NS) create secret generic volleyscore-db --from-literal=password="$$(openssl rand -hex 16)"
-	helm upgrade --install volleyscore charts/volleyscore -n $(NS) --set image.tag=dev --wait --timeout 3m
+	helm upgrade --install volleyscore charts/volleyscore -n $(NS) \
+		--set image.tag=dev --set gateway.enabled=true --wait --timeout 3m
 
 kind-forward:
 	kubectl -n $(NS) port-forward svc/volleyscore 8080:80
+
+gateway-forward: ## Expose the app through the Gateway on http://localhost:8080
+	kubectl -n envoy-gateway-system port-forward $$(kubectl -n envoy-gateway-system get svc \
+		-l gateway.envoyproxy.io/owning-gateway-namespace=$(NS),gateway.envoyproxy.io/owning-gateway-name=volleyscore \
+		-o name) 8080:80
 
 kind-down: ## Delete the kind cluster
 	kind delete cluster --name $(CLUSTER)

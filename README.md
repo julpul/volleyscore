@@ -45,28 +45,40 @@ The first iteration (plain `kubectl apply` manifests) is kept under the git tag 
 ```
 charts/volleyscore/
   Chart.yaml               # chart metadata
-  values.yaml              # image, replicas, resources, postgres.enabled
+  values.yaml              # image, replicas, resources, db, postgres, gateway
   templates/app.yaml       # ConfigMap + Deployment (2 replicas, probes, limits) + Service
   templates/postgres.yaml  # headless Service + StatefulSet with a PVC
-k8s/namespace.yaml         # namespace, applied outside the chart
+  templates/gateway.yaml   # Gateway + HTTPRoute, behind gateway.enabled
+k8s/                       # cluster-level resources, applied outside the chart
+  namespace.yaml
+  gatewayclass.yaml
 ```
 
 ### Run locally on kind
 
 ```bash
-make kind-up                                   # create the cluster
-docker build -t volleyscore:dev .
-kind load docker-image volleyscore:dev --name volleyscore
-kubectl apply -f k8s/namespace.yaml
-kubectl -n volleyscore create secret generic volleyscore-db \
-  --from-literal=password="$(openssl rand -hex 16)"    # once per cluster, never in git
-helm upgrade --install volleyscore charts/volleyscore -n volleyscore --wait
-make kind-forward                              # http://localhost:8080 (second terminal)
-make smoke URL=http://localhost:8080
+make kind-up            # create the cluster
+make kind-deploy        # install Envoy Gateway, build and load the image, create the Secret, deploy the chart
+make gateway-forward    # http://localhost:8080, keep it running
+make smoke URL=http://localhost:8080    # in a second terminal
 ```
 
-The database password lives in a Secret created by hand, outside the chart, so it never
-lands in git. In production this would come from HashiCorp Vault via External Secrets.
+`make kind-forward` skips the gateway and connects straight to the app Service.
+
+### Traffic through the Gateway
+
+```
+localhost:8080 -> port-forward -> Envoy proxy (Gateway) -> HTTPRoute -> Service volleyscore -> pods
+```
+
+- `make kind-gateway` installs [Envoy Gateway](https://gateway.envoyproxy.io/) (Gateway API CRDs and the
+  controller) and the `GatewayClass`. These are shared by the whole cluster, so they live outside the chart.
+- The `Gateway` and `HTTPRoute` belong to the app and are part of the chart. They are off by default
+  (`gateway.enabled=false`), because they need the CRDs. `make kind-deploy` turns them on.
+- kind has no load balancer, so the `Gateway` shows `PROGRAMMED: False` and a port-forward is needed.
+
+The database password lives in a Secret that `make kind-deploy` generates once per cluster,
+outside the chart, so it never lands in git. In production this would come from HashiCorp Vault via External Secrets.
 
 ### Everyday operations
 
@@ -76,7 +88,7 @@ lands in git. In production this would come from HashiCorp Vault via External Se
 | See the rendered YAML | `helm template volleyscore charts/volleyscore -n volleyscore` |
 | Deploy a specific image | `helm upgrade volleyscore charts/volleyscore -n volleyscore --reuse-values --set image.tag=sha-abc123` |
 | Scale | `... --set replicaCount=3` |
-| Use an external database | `... --set postgres.enabled=false` |
+| Use an external database | `... --set postgres.enabled=false --set db.host=<host>` |
 | History | `helm history volleyscore -n volleyscore` |
 | Roll back | `helm rollback volleyscore <revision> -n volleyscore` |
 
@@ -106,6 +118,10 @@ Every pull request and every push to `main` runs four jobs in GitHub Actions:
 - [x] CI: lint, tests, smoke test, image scan, push to GHCR
 - [x] Terraform: run it on AWS (EC2)
 - [x] Kubernetes manifests, tested on kind (tag `k8s-plain`)
-- [ ] Helm chart: install, upgrade, rollback on kind
+- [x] Helm chart: install, upgrade, rollback on kind
+- [x] Gateway API with Envoy Gateway on kind
+- [ ] Autoscaling (HPA) under k6 load
 - [ ] Helm lint and kubeconform in CI
 - [ ] Observability: Prometheus + Grafana (ServiceMonitor, RED dashboard, alert)
+- [ ] Ansible: k3s and Envoy Gateway on EC2
+- [ ] CD: GitHub Actions to AWS through OIDC, `helm upgrade` with rollback

@@ -32,3 +32,8 @@ serviceMonitor:
   interval: 15s
   labels:
     release: monitoring
+
+gateway:
+  enabled: false
+  className: eg
+  port: 80
