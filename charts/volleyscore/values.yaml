@@ -1,0 +1,39 @@
+replicaCount: 2
+
+image:
+  repository: volleyscore
+  tag: dev
+  pullPolicy: IfNotPresent
+
+appEnv: kubernetes
+
+db:
+  secretName: volleyscore-db
+  user: volley
+  name: volleyscore
+  host: postgres
+  port: 5432
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  storage: 1Gi
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  labels:
+    release: monitoring
+
+gateway:
+  enabled: false
+  className: eg
+  port: 80

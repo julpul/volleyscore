@@ -1,0 +1,2 @@
+volleyscore zainstalowany w namespace {{ .Release.Namespace }} (rewizja {{ .Release.Revision }}).
+Dostęp: kubectl -n {{ .Release.Namespace }} port-forward svc/volleyscore 8080:80
