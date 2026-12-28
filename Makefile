@@ -9,7 +9,7 @@ MONITORING ?= false
 
 .PHONY: help run lint test up down smoke kind-up kind-gateway kind-deploy kind-forward \
 	gateway-forward kind-down helm-lint kind-uninstall \
-	kind-metrics prometheus-forward grafana-forward forward-all
+	kind-metrics prometheus-forward grafana-forward forward-all load-test
 
 help: 
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -72,6 +72,9 @@ gateway-forward:
 
 forward-all:
 	$(MAKE) -j3 gateway-forward prometheus-forward grafana-forward
+
+load-test: ## Run the k6 load test through the Gateway (needs gateway-forward)
+	k6 run load/matches.js
 
 kind-down: ## Delete the kind cluster
 	kind delete cluster --name $(CLUSTER)
