@@ -27,6 +27,8 @@ spec:
         - path:
             type: PathPrefix
             value: /
+      timeouts:
+        request: {{ .Values.gateway.requestTimeout }}
       backendRefs:
         - name: volleyscore
           port: 80

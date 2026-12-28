@@ -6,10 +6,14 @@ NS := volleyscore
 EG_VERSION := v1.10.1
 KPS_VERSION := 96.9.4
 MONITORING ?= false
+METRICS_SERVER_VERSION := 3.14.0
+HPA ?= false
+ALL_FEATURES := --set gateway.enabled=true --set serviceMonitor.enabled=true --set autoscaling.enabled=true
 
 .PHONY: help run lint test up down smoke kind-up kind-gateway kind-deploy kind-forward \
 	gateway-forward kind-down helm-lint kind-uninstall \
-	kind-metrics prometheus-forward grafana-forward forward-all load-test start
+	kind-metrics prometheus-forward grafana-forward forward-all load-test start \
+	kind-metrics-server
 
 help: 
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -37,7 +41,8 @@ start: ## Start everything: cluster, monitoring, app, port-forwards
 	kind get clusters | grep -qx $(CLUSTER) || $(MAKE) kind-up
 	kubectl config use-context kind-$(CLUSTER)
 	$(MAKE) kind-metrics
-	$(MAKE) kind-deploy MONITORING=true
+	$(MAKE) kind-metrics-server
+	$(MAKE) kind-deploy MONITORING=true HPA=true
 	$(MAKE) forward-all
 
 kind-up: 
@@ -52,6 +57,15 @@ kind-metrics:
 	helm upgrade --install monitoring oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
 		--version $(KPS_VERSION) -n monitoring --create-namespace \
 		-f monitoring/values.yaml --wait --timeout 10m
+	kubectl -n monitoring create configmap volleyscore-dashboard \
+		--from-file=monitoring/dashboards/Volleyscore.json --dry-run=client -o yaml | \
+		kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
+
+kind-metrics-server:
+	helm upgrade --install metrics-server metrics-server \
+		--repo https://kubernetes-sigs.github.io/metrics-server/ \
+		--version $(METRICS_SERVER_VERSION) -n kube-system \
+		--set 'args={--kubelet-insecure-tls}' --wait --timeout 3m
 
 prometheus-forward:
 	kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090
@@ -67,7 +81,8 @@ kind-deploy: kind-gateway ## Install the gateway, build the image, deploy the ch
 		kubectl -n $(NS) create secret generic volleyscore-db --from-literal=password="$$(openssl rand -hex 16)"
 	helm upgrade --install volleyscore charts/volleyscore -n $(NS) \
 		--set image.tag=dev --set gateway.enabled=true \
-		--set serviceMonitor.enabled=$(MONITORING) --wait --timeout 3m
+		--set serviceMonitor.enabled=$(MONITORING) \
+		--set autoscaling.enabled=$(HPA) --wait --timeout 3m
 	kubectl -n $(NS) rollout restart deployment/volleyscore
 	kubectl -n $(NS) rollout status deployment/volleyscore --timeout 3m
 
@@ -90,7 +105,9 @@ kind-down: ## Delete the kind cluster
 
 helm-lint:
 	helm lint charts/volleyscore
+	helm lint charts/volleyscore $(ALL_FEATURES)
 	helm template volleyscore charts/volleyscore -n $(NS) > /dev/null
+	helm template volleyscore charts/volleyscore -n $(NS) $(ALL_FEATURES) > /dev/null
 
 kind-uninstall:
 	helm uninstall volleyscore -n $(NS)
