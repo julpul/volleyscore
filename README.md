@@ -124,7 +124,9 @@ kubelet -> metrics-server -> HPA -> Deployment replicas (2 to 5)
 - Prometheus scrapes the app every 15 s. The dashboard in `monitoring/dashboards` shows traffic, errors, p95 and CPU,
   and is loaded into Grafana by `make kind-metrics`.
 - `VolleyScoreHighErrorRate` fires when more than 5% of requests to `/matches` and `/stats` return 5xx for a minute.
-  What to do then: [docs/runbook.md](docs/runbook.md). Alertmanager is off, so alerts are visible only in Prometheus.
+  Alertmanager is off, so alerts are visible only in Prometheus.
+- Known gap: when the database is down, pods become unready and Envoy answers with errors the app never sees,
+  so this alert can miss a full outage.
 - The HPA keeps average CPU at 70% of the request. It reads CPU from metrics-server, not from Prometheus.
 
 ### Load test
@@ -139,6 +141,18 @@ kubelet -> metrics-server -> HPA -> Deployment replicas (2 to 5)
 With 2 pods the bottleneck was the CPU limit (500m per pod). With 5 pods throughput dropped later in the run while the
 pods stayed at their limit, most likely because the app, the database and k6 share one laptop. These numbers compare
 the two setups. They are not the capacity of a real deployment.
+
+Before, 2 pods at their CPU limit:
+
+![Grafana dashboard with 2 pods](docs/img/dashboard-2-pods.png)
+
+After, the HPA scales to 5 pods:
+
+![Grafana dashboard with the HPA scaling to 5 pods](docs/img/dashboard-hpa.png)
+
+The alert firing during a simulated database outage:
+
+![VolleyScoreHighErrorRate firing in Prometheus](docs/img/alert-firing.png)
 
 ## CI
 
