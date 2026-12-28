@@ -1,7 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from app.config import Settings
+from app.db import Base
 from app.main import create_app
 
 VALID_MATCH = {
@@ -94,3 +96,17 @@ def test_metrics_use_route_templates(client):
     assert "http_requests_total" in metrics
     assert 'path="/matches/{match_id}"' in metrics
     assert f'path="/matches/{match_id}"' not in metrics
+
+
+def test_metrics_count_unhandled_errors(client):
+    def errors() -> float:
+        labels = {"method": "GET", "path": "/matches", "status": "500"}
+        return REGISTRY.get_sample_value("http_requests_total", labels) or 0
+
+    before = errors()
+    # Without the table the query raises, like a real database failure would.
+    Base.metadata.drop_all(client.app.state.engine)
+    # Return the 500 like a real server instead of re-raising the exception in the test.
+    broken = TestClient(client.app, raise_server_exceptions=False)
+    assert broken.get("/matches").status_code == 500
+    assert errors() == before + 1
