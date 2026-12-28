@@ -9,7 +9,7 @@ MONITORING ?= false
 
 .PHONY: help run lint test up down smoke kind-up kind-gateway kind-deploy kind-forward \
 	gateway-forward kind-down helm-lint kind-uninstall \
-	kind-metrics prometheus-forward grafana-forward forward-all load-test
+	kind-metrics prometheus-forward grafana-forward forward-all load-test start
 
 help: 
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -32,6 +32,13 @@ down:
 
 smoke:
 	bash scripts/smoke_test.sh $(URL)
+
+start: ## Start everything: cluster, monitoring, app, port-forwards
+	kind get clusters | grep -qx $(CLUSTER) || $(MAKE) kind-up
+	kubectl config use-context kind-$(CLUSTER)
+	$(MAKE) kind-metrics
+	$(MAKE) kind-deploy MONITORING=true
+	$(MAKE) forward-all
 
 kind-up: 
 	kind create cluster --name $(CLUSTER)
@@ -61,6 +68,8 @@ kind-deploy: kind-gateway ## Install the gateway, build the image, deploy the ch
 	helm upgrade --install volleyscore charts/volleyscore -n $(NS) \
 		--set image.tag=dev --set gateway.enabled=true \
 		--set serviceMonitor.enabled=$(MONITORING) --wait --timeout 3m
+	kubectl -n $(NS) rollout restart deployment/volleyscore
+	kubectl -n $(NS) rollout status deployment/volleyscore --timeout 3m
 
 kind-forward:
 	kubectl -n $(NS) port-forward svc/volleyscore 8080:80
