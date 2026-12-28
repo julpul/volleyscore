@@ -21,13 +21,13 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   parentRefs:
-    - name: volleyscore        # nazwa Gateway
+    - name: volleyscore
   rules:
     - matches:
         - path:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: volleyscore    # nazwa Service
+        - name: volleyscore
           port: 80
 {{- end }}
