@@ -23,11 +23,15 @@ LATENCY = Histogram(
 
 async def metrics_middleware(request: Request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)
-    # Use the route *template* ("/matches/{match_id}"), not the raw URL ("/matches/42").
-    # One label value per URL would create unbounded series ("cardinality explosion").
-    route = request.scope.get("route")
-    path = getattr(route, "path", "unmatched")
-    LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
-    REQUESTS.labels(request.method, path, str(response.status_code)).inc()
-    return response
+    status = "500"  # stays 500 if the handler raises and there is no response
+    try:
+        response = await call_next(request)
+        status = str(response.status_code)
+        return response
+    finally:
+        # Use the route *template* ("/matches/{match_id}"), not the raw URL ("/matches/42").
+        # One label value per URL would create unbounded series ("cardinality explosion").
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")
+        LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
+        REQUESTS.labels(request.method, path, status).inc()
