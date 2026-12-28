@@ -16,7 +16,7 @@ db:
 
 resources:
   requests:
-    cpu: 100m
+    cpu: 250m
     memory: 128Mi
   limits:
     cpu: 500m
@@ -37,3 +37,10 @@ gateway:
   enabled: false
   className: eg
   port: 80
+  requestTimeout: 5s
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPU: 70

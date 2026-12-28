@@ -45,23 +45,36 @@ The first iteration (plain `kubectl apply` manifests) is kept under the git tag 
 ```
 charts/volleyscore/
   Chart.yaml               # chart metadata
-  values.yaml              # image, replicas, resources, db, postgres, gateway
+  values.yaml              # image, replicas, resources, db, postgres, gateway, monitoring, autoscaling
   templates/app.yaml       # ConfigMap + Deployment (2 replicas, probes, limits) + Service
   templates/postgres.yaml  # headless Service + StatefulSet with a PVC
   templates/gateway.yaml   # Gateway + HTTPRoute, behind gateway.enabled
+  templates/servicemonitor.yaml, prometheusrule.yaml   # scraping and alert, behind serviceMonitor.enabled
+  templates/hpa.yaml       # HorizontalPodAutoscaler, behind autoscaling.enabled
 k8s/                       # cluster-level resources, applied outside the chart
   namespace.yaml
   gatewayclass.yaml
+monitoring/                # kube-prometheus-stack values and the Grafana dashboard
+load/                      # k6 load test
 ```
 
 ### Run locally on kind
 
 ```bash
-make kind-up            # create the cluster
-make kind-deploy        # install Envoy Gateway, build and load the image, create the Secret, deploy the chart
-make gateway-forward    # http://localhost:8080, keep it running
+make start                              # cluster, monitoring, app and port-forwards, keep it running
 make smoke URL=http://localhost:8080    # in a second terminal
+make load-test                          # k6 traffic through the Gateway
+make kind-down                          # delete the cluster
 ```
+
+| Address | What is there |
+|---|---|
+| `http://localhost:8080/docs` | the API, through the Gateway |
+| `http://localhost:9090` | Prometheus |
+| `http://localhost:3000` | Grafana (user `admin`, password in the `monitoring-grafana` Secret) |
+
+`make start` can be run again after a code change. For the app without monitoring and autoscaling,
+use `make kind-up`, `make kind-deploy` and `make gateway-forward`.
 
 `make kind-forward` skips the gateway and connects straight to the app Service.
 
@@ -101,6 +114,32 @@ serving traffic. `helm rollback` restores the previous revision as a new revisio
 Postgres runs as a StatefulSet with a `volumeClaimTemplate`, so its data (`data-postgres-0`)
 survives pod restarts and even reinstalling the release.
 
+## Observability and autoscaling
+
+```
+k6 -> Envoy -> app pods (/metrics) <- Prometheus (ServiceMonitor) <- Grafana
+kubelet -> metrics-server -> HPA -> Deployment replicas (2 to 5)
+```
+
+- Prometheus scrapes the app every 15 s. The dashboard in `monitoring/dashboards` shows traffic, errors, p95 and CPU,
+  and is loaded into Grafana by `make kind-metrics`.
+- `VolleyScoreHighErrorRate` fires when more than 5% of requests to `/matches` and `/stats` return 5xx for a minute.
+  What to do then: [docs/runbook.md](docs/runbook.md). Alertmanager is off, so alerts are visible only in Prometheus.
+- The HPA keeps average CPU at 70% of the request. It reads CPU from metrics-server, not from Prometheus.
+
+### Load test
+
+100 virtual users, k6, local kind cluster:
+
+| | 2 pods | HPA, 5 pods (peak) | HPA, 5 pods (end of test) |
+|---|---|---|---|
+| Traffic | ~630/s | ~1600/s | ~890/s |
+| p95 (measured in the app) | ~240 ms | ~40 ms | ~200 ms |
+
+With 2 pods the bottleneck was the CPU limit (500m per pod). With 5 pods throughput dropped later in the run while the
+pods stayed at their limit, most likely because the app, the database and k6 share one laptop. These numbers compare
+the two setups. They are not the capacity of a real deployment.
+
 ## CI
 
 Every pull request and every push to `main` runs four jobs in GitHub Actions:
@@ -120,8 +159,8 @@ Every pull request and every push to `main` runs four jobs in GitHub Actions:
 - [x] Kubernetes manifests, tested on kind (tag `k8s-plain`)
 - [x] Helm chart: install, upgrade, rollback on kind
 - [x] Gateway API with Envoy Gateway on kind
-- [ ] Autoscaling (HPA) under k6 load
+- [x] Autoscaling (HPA) under k6 load
 - [ ] Helm lint and kubeconform in CI
-- [ ] Observability: Prometheus + Grafana (ServiceMonitor, RED dashboard, alert)
+- [x] Observability: Prometheus + Grafana (ServiceMonitor, RED dashboard, alert)
 - [ ] Ansible: k3s and Envoy Gateway on EC2
 - [ ] CD: GitHub Actions to AWS through OIDC, `helm upgrade` with rollback
