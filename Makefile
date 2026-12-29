@@ -8,12 +8,15 @@ KPS_VERSION := 96.9.4
 MONITORING ?= false
 METRICS_SERVER_VERSION := 3.14.0
 HPA ?= false
+K8S_VERSION := 1.37.0
+PROM_OPERATOR_VERSION := v0.96.0
+PROM_CRDS := https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/$(PROM_OPERATOR_VERSION)/example/prometheus-operator-crd
 ALL_FEATURES := --set gateway.enabled=true --set serviceMonitor.enabled=true --set autoscaling.enabled=true
 
 .PHONY: help run lint test up down smoke kind-up kind-gateway kind-deploy kind-forward \
 	gateway-forward kind-down helm-lint kind-uninstall \
 	kind-metrics prometheus-forward grafana-forward forward-all load-test start \
-	kind-metrics-server
+	kind-metrics-server kubeconform kind-monitoring-crds
 
 help: 
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -60,6 +63,10 @@ kind-metrics:
 	kubectl -n monitoring create configmap volleyscore-dashboard \
 		--from-file=monitoring/dashboards/Volleyscore.json --dry-run=client -o yaml | \
 		kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
+
+kind-monitoring-crds:
+	kubectl apply --server-side -f $(PROM_CRDS)/monitoring.coreos.com_servicemonitors.yaml
+	kubectl apply --server-side -f $(PROM_CRDS)/monitoring.coreos.com_prometheusrules.yaml
 
 kind-metrics-server:
 	helm upgrade --install metrics-server metrics-server \
@@ -108,6 +115,12 @@ helm-lint:
 	helm lint charts/volleyscore $(ALL_FEATURES)
 	helm template volleyscore charts/volleyscore -n $(NS) > /dev/null
 	helm template volleyscore charts/volleyscore -n $(NS) $(ALL_FEATURES) > /dev/null
+
+kubeconform: ## Check the rendered chart against Kubernetes and CRD schemas
+	helm template volleyscore charts/volleyscore -n $(NS) $(ALL_FEATURES) | \
+		kubeconform -strict -summary -kubernetes-version $(K8S_VERSION) \
+		-schema-location default \
+		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 
 kind-uninstall:
 	helm uninstall volleyscore -n $(NS)

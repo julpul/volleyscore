@@ -156,12 +156,14 @@ The alert firing during a simulated database outage:
 
 ## CI
 
-Every pull request and every push to `main` runs four jobs in GitHub Actions:
+Every pull request and every push to `main` runs five jobs in GitHub Actions:
 
 1. **test**: ruff and unit tests.
 2. **iac**: `terraform fmt`, `terraform validate` and a Trivy config scan.
 3. **integration**: starts the Compose stack and runs the smoke test against it.
-4. **image**: builds the image and scans it with Trivy. On `main` it is pushed to
+4. **k8s**: lints the Helm chart, checks it with kubeconform, then installs it on a temporary kind cluster and runs the
+   smoke test through the Gateway.
+5. **image**: builds the image and scans it with Trivy. On `main` it is pushed to
    `ghcr.io/julpul/volleyscore` (linux/amd64).
 
 ## Roadmap
@@ -174,7 +176,7 @@ Every pull request and every push to `main` runs four jobs in GitHub Actions:
 - [x] Helm chart: install, upgrade, rollback on kind
 - [x] Gateway API with Envoy Gateway on kind
 - [x] Autoscaling (HPA) under k6 load
-- [ ] Helm lint and kubeconform in CI
+- [x] Helm lint, kubeconform and a test deploy to kind in CI
 - [x] Observability: Prometheus + Grafana (ServiceMonitor, RED dashboard, alert)
 - [ ] Ansible: k3s and Envoy Gateway on EC2
 - [ ] CD: GitHub Actions to AWS through OIDC, `helm upgrade` with rollback
