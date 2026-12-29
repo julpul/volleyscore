@@ -84,9 +84,56 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+  k8s:
+    name: Helm chart (validate + deploy to kind)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+
+      - name: Install kubeconform
+        env:
+          VERSION: v0.8.0
+          SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+        run: |
+          curl -fsSLo /tmp/kubeconform.tar.gz "https://github.com/yannh/kubeconform/releases/download/$VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$SHA256  /tmp/kubeconform.tar.gz" | sha256sum -c
+          sudo tar -xzf /tmp/kubeconform.tar.gz -C /usr/local/bin kubeconform
+
+      - name: Lint the chart
+        run: make helm-lint
+
+      - name: Validate against schemas
+        run: make kubeconform
+
+      - name: Create a kind cluster
+        run: make kind-up kind-monitoring-crds
+
+      - name: Deploy the chart
+        run: make kind-deploy MONITORING=true HPA=true
+
+      - name: Smoke test through the Gateway
+        run: |
+          kubectl -n envoy-gateway-system wait deployment --for=condition=Available --timeout=2m \
+            -l gateway.envoyproxy.io/owning-gateway-name=volleyscore
+          make gateway-forward &
+          make smoke URL=http://localhost:8080
+
+      - name: Cluster state
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n volleyscore get events --sort-by=.lastTimestamp
+          kubectl -n volleyscore logs -l app.kubernetes.io/name=volleyscore --tail=50 || true
+
   image: 
     name: Build, scan & push image
-    needs: [test, iac, integration]
+    needs: [test, iac, integration, k8s]
     runs-on: ubuntu-latest
     permissions:
       contents: read
